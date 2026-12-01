@@ -716,7 +716,9 @@ function(input, output, session) {
     # peaks land close enough to ANOTHER checked proteoform's peak to be
     # ambiguous (envelope_crowding_check(), R/ms1_scoring.R -- already
     # implemented/tested, just not previously surfaced to the user). Only
-    # meaningful with >=2 proteoforms checked.
+    # meaningful with >=2 proteoforms checked; target_isolation_efficiency
+    # (attached below, once the per-proteoform loop has run) is meaningful
+    # even with just one.
     ms1_stats_1 <- NULL
     if (length(pf_list) >= 2) {
       crowd <- envelope_crowding_check(pf_list, mode = mode, r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin, z_range_override = z_range_override)
@@ -741,21 +743,26 @@ function(input, output, session) {
     # cheap, already below) -- the expensive isotope pattern itself is
     # computed on demand, only for the 1-3 fragments actually clicked, via
     # input$frag_ms1_request below.
-    # Baseline mass for each checked proteoform's relative_sn
-    # (sn_relative_penalty(), R/charge_envelope.R): the same proteoform
-    # already designated as the confounder-search target below, read here
-    # (not just there) since this loop runs first. Falls back to NA (no
-    # relative_sn shown) if no valid target is selected yet -- matches the
-    # same validity check the confounder-search block itself uses.
+    # Baseline for each checked proteoform's relative_sn: the same
+    # proteoform already designated as the confounder-search target below,
+    # read here (not just there) since this loop runs first. Falls back to
+    # NA (no relative_sn shown) if no valid target is selected yet --
+    # matches the same validity check the confounder-search block itself
+    # uses.
     target_id_for_sn <- isolate(input$pf_target_select)
-    baseline_mass_for_sn <- if (!is.null(target_id_for_sn) && nzchar(target_id_for_sn) &&
-                                 target_id_for_sn %in% names(masses)) {
-      masses[[target_id_for_sn]]
-    } else {
-      NA_real_
-    }
+    target_valid_for_sn <- !is.null(target_id_for_sn) && nzchar(target_id_for_sn) &&
+      target_id_for_sn %in% names(masses)
 
+    # Two passes: relative_sn is the RATIO of two proteoforms' own
+    # isolation efficiencies (real, sequence-specific apex-peak signal
+    # shares from each one's own modeled envelope -- see
+    # ms1_isolation_efficiency(), R/charge_envelope.R), not a separate
+    # mass-only heuristic, so the target's own isolation efficiency must be
+    # known before any relative_sn can be computed -- which, since the
+    # target is just one of these checked proteoforms, means this loop has
+    # to run to completion first.
     n_pf <- max(1, length(payload1$proteoforms))
+    iso_eff_by_id <- c()
     for (i in seq_along(payload1$proteoforms)) {
       id <- payload1$proteoforms[[i]]$id
       pf <- pf_list[[id]]
@@ -763,12 +770,18 @@ function(input, output, session) {
       ms1_peaks <- predict_ms1_peaks(pf, mode = mode, r_ref = r_ref, mz_ref = mz_ref, z_range_override = z_range_override)
       payload1$proteoforms[[i]]$env <- ms1_peaks_json(ms1_peaks)
       payload1$proteoforms[[i]]$isolation_efficiency <- round(ms1_peaks$isolation_efficiency, 4)
-      payload1$proteoforms[[i]]$relative_sn <- if (!is.na(baseline_mass_for_sn)) {
-        round(sn_relative_penalty(masses[[id]], baseline_mass_for_sn, mode), 4)
+      iso_eff_by_id[id] <- ms1_peaks$isolation_efficiency
+    }
+    target_iso_eff <- if (target_valid_for_sn) iso_eff_by_id[[target_id_for_sn]] else NA_real_
+    for (i in seq_along(payload1$proteoforms)) {
+      id <- payload1$proteoforms[[i]]$id
+      payload1$proteoforms[[i]]$relative_sn <- if (!is.na(target_iso_eff) && target_iso_eff > 0) {
+        round(iso_eff_by_id[[id]] / target_iso_eff, 4)
       } else {
         NA_real_
       }
     }
+    payload1$ms1_stats$target_isolation_efficiency <- if (!is.na(target_iso_eff)) round(target_iso_eff, 4) else NA_real_
     # Carried through so the client can compute the instrument's own
     # resolving-power FWHM at any m/z (fwhm_mz(), R/resolving_power.R,
     # reimplemented client-side in www/ptracker_viz.js) for the MS1 peak
@@ -917,11 +930,19 @@ function(input, output, session) {
       candidates = selected_candidates, mz_collision_detail = ctx$mz_collision_detail,
       n_candidates_before_cap = length(all_ids)
     )
-    payload2 <- build_section2_payload(ctx$target_pf, ctx$target_mass, combined_tiers, ctx$target_id, ctx$target_exon_table,
-                                        confounder_result_selected, confounder_envs, scoring_mode = ctx$scoring_mode, ms1_stats = ms1_stats_2,
-                                        gene_symbol = ctx$gene_symbol %||% NA_character_, mode = ctx$mode)
+    # Computed BEFORE build_section2_payload() (unlike `env`, which is
+    # attached after, purely for incProgress() message ordering) because
+    # each confounder's relative_sn is computed INSIDE that function as the
+    # ratio of its own isolation efficiency to the target's -- see that
+    # function's doc comment.
     incProgress(0.1, detail = "MS1 isotope pattern: target")
     target_ms1_peaks <- predict_ms1_peaks(ctx$target_pf, mode = ctx$mode, r_ref = ctx$r_ref, mz_ref = ctx$mz_ref, z_range_override = ctx$z_range_override)
+    ms1_stats_2$target_isolation_efficiency <- round(target_ms1_peaks$isolation_efficiency, 4)
+
+    payload2 <- build_section2_payload(ctx$target_pf, ctx$target_mass, combined_tiers, ctx$target_id, ctx$target_exon_table,
+                                        confounder_result_selected, confounder_envs, scoring_mode = ctx$scoring_mode, ms1_stats = ms1_stats_2,
+                                        gene_symbol = ctx$gene_symbol %||% NA_character_,
+                                        target_isolation_efficiency = target_ms1_peaks$isolation_efficiency)
     payload2$target$env <- ms1_peaks_json(target_ms1_peaks)
     payload2$target$isolation_efficiency <- round(target_ms1_peaks$isolation_efficiency, 4)
     payload2$r_ref <- ctx$r_ref

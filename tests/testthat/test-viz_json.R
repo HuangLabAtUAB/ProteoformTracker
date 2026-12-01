@@ -86,7 +86,7 @@ test_that("build_section2_payload keys tiers by target_id and gives each confoun
   expect_length(payload$confounders[[2]]$tier_b, 9)
 })
 
-test_that("build_section2_payload gives the target relative_sn=1 (it's the baseline) and each confounder a real relative_sn/isolation_efficiency", {
+test_that("build_section2_payload gives the target relative_sn=1 (it's the baseline) and each confounder a real relative_sn/isolation_efficiency, as a ratio of isolation efficiencies", {
   target_pf <- .fake_pf("TARGET", "ACDEFGHIK")
   tiers <- list(TARGET = .fake_tier(8), CONFA = .fake_tier(7))
   cands <- data.frame(
@@ -94,19 +94,19 @@ test_that("build_section2_payload gives the target relative_sn=1 (it's the basel
     found_via = "mass", n_colliding_peaks = 0L, stringsAsFactors = FALSE
   )
   confounder_search <- list(candidates = cands, window_da = 0.5, best_charge_state = 10, n_candidates_before_cap = 1)
-  confounder_envs <- list(CONFA = list(isolation_efficiency = 0.3421))
+  confounder_envs <- list(CONFA = list(isolation_efficiency = 0.0342))
 
   payload <- build_section2_payload(target_pf, 9000, tiers, "TARGET", target_exon_table = NULL,
                                      confounder_search = confounder_search, confounder_envs = confounder_envs,
-                                     scoring_mode = "rf", mode = "denatured")
+                                     scoring_mode = "rf", target_isolation_efficiency = 0.0684)
 
   expect_equal(payload$target$relative_sn, 1)
-  expect_equal(payload$confounders[[1]]$isolation_efficiency, 0.3421)
-  # denatured mode: sn_relative_penalty = (baseline/mass)^1 = 9000/18000 = 0.5
+  expect_equal(payload$confounders[[1]]$isolation_efficiency, 0.0342)
+  # ratio of the confounder's own isolation efficiency to the target's: 0.0342 / 0.0684 = 0.5
   expect_equal(payload$confounders[[1]]$relative_sn, 0.5)
 })
 
-test_that("build_section2_payload falls back to NA isolation_efficiency when a confounder's env is NULL (not yet computed)", {
+test_that("build_section2_payload falls back to NA isolation_efficiency/relative_sn when a confounder's env is NULL (not yet computed) or target_isolation_efficiency is unavailable", {
   target_pf <- .fake_pf("TARGET", "ACDEFGHIK")
   tiers <- list(TARGET = .fake_tier(8), CONFA = .fake_tier(7))
   cands <- data.frame(
@@ -121,6 +121,7 @@ test_that("build_section2_payload falls back to NA isolation_efficiency when a c
                                      scoring_mode = "rf")
 
   expect_true(is.na(payload$confounders[[1]]$isolation_efficiency))
+  expect_true(is.na(payload$confounders[[1]]$relative_sn))
 })
 
 test_that("flatten_section1_peaks produces one row per MS1 point and per MS2 bond/ion, with propensity_group filled in", {
