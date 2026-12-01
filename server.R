@@ -638,6 +638,19 @@ function(input, output, session) {
     safety_margin <- isolate(input$ms_safety_margin)
     mode <- isolate(input$ms_mode)
     scoring_mode <- isolate(input$scoring_mode) %||% "glm"
+    # NULL unless the user filled in BOTH override fields with a valid
+    # (max > min) range -- a partial fill (one blank) is treated the same
+    # as neither being set, falling back to the automatic model, rather
+    # than guessing what the user meant by a lone bound.
+    z_override_min_in <- isolate(input$ms_z_override_min)
+    z_override_max_in <- isolate(input$ms_z_override_max)
+    z_range_override <- if (!is.null(z_override_min_in) && !is.null(z_override_max_in) &&
+                             !is.na(z_override_min_in) && !is.na(z_override_max_in) &&
+                             z_override_max_in > z_override_min_in && z_override_min_in >= 1) {
+      c(z_override_min_in, z_override_max_in)
+    } else {
+      NULL
+    }
     strategy <- isolate(input$ms_strategy)
     protease <- isolate(input$md_protease)
     cat_result <- isolate(catalog())
@@ -706,7 +719,7 @@ function(input, output, session) {
     # meaningful with >=2 proteoforms checked.
     ms1_stats_1 <- NULL
     if (length(pf_list) >= 2) {
-      crowd <- envelope_crowding_check(pf_list, mode = mode, r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin)
+      crowd <- envelope_crowding_check(pf_list, mode = mode, r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin, z_range_override = z_range_override)
       crowded_keys <- unique(c(paste(crowd$flags$id1, crowd$flags$z1), paste(crowd$flags$id2, crowd$flags$z2)))
       total_peaks_1 <- nrow(crowd$peaks)
       n_crowded_1 <- length(crowded_keys)
@@ -733,7 +746,7 @@ function(input, output, session) {
       id <- payload1$proteoforms[[i]]$id
       pf <- pf_list[[id]]
       incProgress(0.3 / n_pf, detail = paste("MS1 isotope pattern:", id))
-      ms1_peaks <- predict_ms1_peaks(pf, mode = mode, r_ref = r_ref, mz_ref = mz_ref)
+      ms1_peaks <- predict_ms1_peaks(pf, mode = mode, r_ref = r_ref, mz_ref = mz_ref, z_range_override = z_range_override)
       payload1$proteoforms[[i]]$env <- ms1_peaks_json(ms1_peaks)
     }
     # Carried through so the client can compute the instrument's own
@@ -760,7 +773,8 @@ function(input, output, session) {
       mz_index_for_search <- if (!identical(strategy, "middledown")) reference_mz_index[[mode]] else NULL
       confounder_result <- tryCatch(
         search_confounding_proteins_combined(target_pf, confounder_mass_index, mz_index = mz_index_for_search,
-                                              mode = mode, r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin),
+                                              mode = mode, r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin,
+                                              z_range_override = z_range_override),
         error = function(e) NULL
       )
       target_iso_key <- iso_key_of[[target_id]]
@@ -801,13 +815,14 @@ function(input, output, session) {
         mz_collision_detail = confounder_result$mz_collision_detail,
         window_da = confounder_result$window_da, best_charge_state = confounder_result$best_charge_state,
         target_exon_table = target_exon_table, gene_symbol = gene_symbol_ctx,
-        mode = mode, r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin, scoring_mode = scoring_mode
+        mode = mode, r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin, scoring_mode = scoring_mode,
+        z_range_override = z_range_override
       ))
     }
 
     incProgress(0.05, detail = "Finishing up...")
     analysis_ctx(list(pf_list = pf_list, mode = mode, r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin,
-                       target_id = target_id, target_pf = target_pf_for_ctx))
+                       target_id = target_id, target_pf = target_pf_for_ctx, z_range_override = z_range_override))
 
     list(payload1 = payload1, target_id = target_id, candidates_summary = candidates_summary)
    })
@@ -860,7 +875,7 @@ function(input, output, session) {
     confounder_envs <- list()
     for (id in selected_ids) {
       incProgress(0.55 / n_sel, detail = paste("MS1 isotope pattern:", id))
-      confounder_envs[[id]] <- predict_ms1_peaks(selected_conf_pfs[[id]], mode = ctx$mode, r_ref = ctx$r_ref, mz_ref = ctx$mz_ref)
+      confounder_envs[[id]] <- predict_ms1_peaks(selected_conf_pfs[[id]], mode = ctx$mode, r_ref = ctx$r_ref, mz_ref = ctx$mz_ref, z_range_override = ctx$z_range_override)
     }
 
     # MS1 stat-tile summary, scoped to the SELECTED confounder set only --
@@ -886,14 +901,15 @@ function(input, output, session) {
                                         confounder_result_selected, confounder_envs, scoring_mode = ctx$scoring_mode, ms1_stats = ms1_stats_2,
                                         gene_symbol = ctx$gene_symbol %||% NA_character_)
     incProgress(0.1, detail = "MS1 isotope pattern: target")
-    target_ms1_peaks <- predict_ms1_peaks(ctx$target_pf, mode = ctx$mode, r_ref = ctx$r_ref, mz_ref = ctx$mz_ref)
+    target_ms1_peaks <- predict_ms1_peaks(ctx$target_pf, mode = ctx$mode, r_ref = ctx$r_ref, mz_ref = ctx$mz_ref, z_range_override = ctx$z_range_override)
     payload2$target$env <- ms1_peaks_json(target_ms1_peaks)
     payload2$r_ref <- ctx$r_ref
     payload2$mz_ref <- ctx$mz_ref
 
     confounder_comparison_ctx(list(
       target_pf = ctx$target_pf, target_id = ctx$target_id, selected_conf_pfs = selected_conf_pfs,
-      r_ref = ctx$r_ref, mz_ref = ctx$mz_ref, safety_margin = ctx$safety_margin, mode = ctx$mode
+      r_ref = ctx$r_ref, mz_ref = ctx$mz_ref, safety_margin = ctx$safety_margin, mode = ctx$mode,
+      z_range_override = ctx$z_range_override
     ))
 
     list(payload2 = payload2, n_selected = length(selected_ids), n_total = length(all_ids))
@@ -927,6 +943,14 @@ function(input, output, session) {
       if (is.null(pf)) return(NULL)
       n <- nchar(pf$sequence)
       if (!(it$ion %in% c("b", "y")) || it$p < 1 || it$p > n - 1) return(NULL)
+      # Deliberately NOT z_range_override = ctx$z_range_override here: the
+      # override's physical meaning (a user's own observed charge range) is
+      # specific to the INTACT precursor, not a small b/y fragment -- a
+      # range like z~47-97 (plausible for a 68kDa intact protein) is
+      # physically impossible for a ~2kDa fragment ion, which can't carry
+      # anywhere near that many charges. The fragment-isotope inspector
+      # always uses the automatic model regardless of any intact-protein
+      # override in effect.
       peaks <- predict_ms1_peaks(fragment_pseudo_proteoform(pf, it$p, it$ion),
                                   mode = ctx$mode, r_ref = ctx$r_ref, mz_ref = ctx$mz_ref)
       list(id = it$id, p = it$p, ion = it$ion, mass = round(peaks$mass, 2), env = ms1_peaks_json(peaks))

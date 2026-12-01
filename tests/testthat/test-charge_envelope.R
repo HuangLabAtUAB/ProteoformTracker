@@ -20,10 +20,12 @@ test_that("charge_state_ceiling uses basic-residue count for small denatured pro
   expect_equal(ceiling_denatured, basic_residue_count(seq))
 })
 
-test_that("charge_state_ceiling uses Rayleigh limit above 40 kDa even if denatured", {
+test_that("charge_state_ceiling uses basic-residue count above 40 kDa too, if denatured", {
+  # Rayleigh (native-calibrated) would underestimate a denatured large
+  # protein's charge -- see charge_state_ceiling()'s doc comment.
   seq <- "MAGCKRKAGCKRK"
   ceiling_large <- charge_state_ceiling(seq, mass = 80000, mode = "denatured")
-  expect_equal(ceiling_large, rayleigh_charge_ceiling(80000))
+  expect_equal(ceiling_large, basic_residue_count(seq))
 })
 
 test_that("charge_state_ceiling uses Rayleigh limit for native mode regardless of size", {
@@ -59,4 +61,34 @@ test_that("sn_relative_penalty decays faster under denatured than native conditi
   denatured_penalty <- sn_relative_penalty(40000, baseline_mass = 10000, mode = "denatured")
   native_penalty <- sn_relative_penalty(40000, baseline_mass = 10000, mode = "native")
   expect_lt(denatured_penalty, native_penalty)
+})
+
+test_that("z_range_override is NULL by default and leaves the modeled envelope unchanged", {
+  seq <- "MAGCKRKAGCKRK"
+  default_env <- predict_charge_envelope(seq, mass = 80000, mode = "denatured")
+  explicit_null_env <- predict_charge_envelope(seq, mass = 80000, mode = "denatured", z_range_override = NULL)
+  expect_equal(default_env, explicit_null_env)
+})
+
+test_that("z_range_override replaces the modeled [z_min, ceiling] range exactly", {
+  seq <- "MAGCKRKAGCKRK"
+  env <- predict_charge_envelope(seq, mass = 67959.43, mode = "denatured", z_range_override = c(26, 75))
+  expect_equal(min(env$z), 26)
+  expect_equal(max(env$z), 75)
+})
+
+test_that("z_range_override rejects an invalid (max <= min) range", {
+  seq <- "MAGCKRKAGCKRK"
+  expect_error(
+    predict_charge_envelope(seq, mass = 80000, mode = "denatured", z_range_override = c(50, 10)),
+    "z_range_override"
+  )
+})
+
+test_that("z_range_override rejects a z_min below 1", {
+  seq <- "MAGCKRKAGCKRK"
+  expect_error(
+    predict_charge_envelope(seq, mass = 80000, mode = "denatured", z_range_override = c(0, 10)),
+    "z_range_override"
+  )
 })

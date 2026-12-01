@@ -111,16 +111,18 @@ ms1_isotope_peaks_for_charge <- function(pattern, z, r_ref = 120000, mz_ref = 20
 #' @param average use average mass instead of monoisotopic (must match the
 #'   caller's own convention elsewhere in the same analysis)
 #' @param r_ref,mz_ref Orbitrap resolving-power settings
+#' @param z_range_override NULL (default), or c(z_min, z_max) passed
+#'   through to predict_charge_envelope() -- see that function's docs.
 #' @return list(mass, charge_states = list(list(z=, resolved=, points=
 #'   data.frame(mz, rel)), ...)) -- every point's `rel` is already scaled by
 #'   its own charge state's relative abundance, so every point across every
 #'   charge state sits on one shared 0-1 intensity axis, directly plottable
 #'   without the caller needing to know which charge state it came from
 predict_ms1_peaks <- function(p, mode = c("denatured", "native"), average = FALSE,
-                               r_ref = 120000, mz_ref = 200) {
+                               r_ref = 120000, mz_ref = 200, z_range_override = NULL) {
   mode <- match.arg(mode)
   mass <- proteoform_mass(p, average = average)$mass
-  envelope <- predict_charge_envelope(p$sequence, mass, mode = mode)
+  envelope <- predict_charge_envelope(p$sequence, mass, mode = mode, z_range_override = z_range_override)
   pattern <- proteoform_isotope_pattern(p, average = average)
   charge_states <- Map(function(z, rel) {
     cs <- ms1_isotope_peaks_for_charge(pattern, z, r_ref = r_ref, mz_ref = mz_ref)

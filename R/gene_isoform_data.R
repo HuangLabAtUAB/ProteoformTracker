@@ -129,9 +129,10 @@ search_confounding_proteins_real <- function(target, mass_index, ...) {
 search_confounding_proteins_combined <- function(target, mass_index, mz_index = NULL, mode = "denatured",
                                                   r_ref = 120000, mz_ref = 200,
                                                   safety_margin = DEFAULT_SAFETY_MARGIN,
-                                                  max_candidates = 30) {
+                                                  max_candidates = 30, z_range_override = NULL) {
   mass_result <- search_confounding_proteins_real(target, mass_index, mode = mode,
-                                                    r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin)
+                                                    r_ref = r_ref, mz_ref = mz_ref, safety_margin = safety_margin,
+                                                    z_range_override = z_range_override)
   mass_candidates <- mass_result$candidates
   mass_ids <- if (nrow(mass_candidates) > 0) mass_candidates$id else character(0)
 
@@ -140,7 +141,8 @@ search_confounding_proteins_combined <- function(target, mass_index, mz_index = 
   if (!is.null(mz_index)) {
     mz_detail <- tryCatch(
       search_mz_collisions(target, mz_index, mode = mode, r_ref = r_ref, mz_ref = mz_ref,
-                            safety_margin = safety_margin, exclude_id = target$id),
+                            safety_margin = safety_margin, exclude_id = target$id,
+                            z_range_override = z_range_override),
       error = function(e) NULL
     )
     if (!is.null(mz_detail) && nrow(mz_detail) > 0) {

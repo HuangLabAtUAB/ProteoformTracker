@@ -93,17 +93,24 @@ query_mz_collisions_for_peak <- function(mz_index, peak_mz, peak_fwhm_mz,
 #' @param r_ref,mz_ref Orbitrap resolving-power settings
 #' @param safety_margin multiplier applied to the FWHM window
 #' @param exclude_id id to exclude from results (defaults to the target's own id)
+#' @param z_range_override NULL (default), or c(z_min, z_max) applied to the
+#'   TARGET's own envelope only -- see predict_charge_envelope()'s docs.
+#'   Deliberately never applied to `mz_index`: that's the precomputed,
+#'   offline reference-proteome index (~20,391 proteins), built once via
+#'   scripts/build_mz_collision_index.R using the automatic model, and
+#'   can't feasibly be rebuilt per-request for a live user override.
 #' @return data.frame: one row per colliding (target peak, reference peak) pair
 search_mz_collisions <- function(target, mz_index, mode = c("denatured", "native"),
                                   average = FALSE, r_ref = 120000, mz_ref = 200,
-                                  safety_margin = 1.0, exclude_id = target$id) {
+                                  safety_margin = 1.0, exclude_id = target$id,
+                                  z_range_override = NULL) {
   mode <- match.arg(mode)
   if (!inherits(target, "proteoform")) {
     stop("search_mz_collisions() requires a proteoform object")
   }
 
   mass <- proteoform_mass(target, average = average)$mass
-  target_peaks <- predict_charge_envelope(target$sequence, mass, mode = mode)
+  target_peaks <- predict_charge_envelope(target$sequence, mass, mode = mode, z_range_override = z_range_override)
   target_peaks$fwhm_mz <- fwhm_mz(target_peaks$mz, r_ref = r_ref, mz_ref = mz_ref)
 
   results <- lapply(seq_len(nrow(target_peaks)), function(i) {

@@ -9,9 +9,9 @@ DEFAULT_SAFETY_MARGIN <- 1.75 # spec recommends 1.5-2x over DeltaM_FWHM
 #' predicted charge-state envelope. Shared by ms1_resolvability() and
 #' search_confounding_proteins() so both use the same definition of "how
 #' close is too close" for a given target.
-.best_case_fwhm <- function(proteoform, mode, average, r_ref, mz_ref) {
+.best_case_fwhm <- function(proteoform, mode, average, r_ref, mz_ref, z_range_override = NULL) {
   mass <- proteoform_mass(proteoform, average = average)$mass
-  envelope <- predict_charge_envelope(proteoform$sequence, mass, mode = mode)
+  envelope <- predict_charge_envelope(proteoform$sequence, mass, mode = mode, z_range_override = z_range_override)
   fwhm_tbl <- fwhm_by_charge_state(mass, envelope$z, r_ref = r_ref, mz_ref = mz_ref)
   best_idx <- attr(fwhm_tbl, "best")
   list(mass = mass, best_fwhm = fwhm_tbl$fwhm_mass[best_idx], best_z = fwhm_tbl$z[best_idx], fwhm_table = fwhm_tbl)
@@ -47,19 +47,24 @@ DEFAULT_SAFETY_MARGIN <- 1.75 # spec recommends 1.5-2x over DeltaM_FWHM
 #' @param r_ref,mz_ref Orbitrap resolving-power settings
 #' @param safety_margin multiplier applied to best-case ΔM_FWHM before
 #'   comparing to actual Δmass (spec: 1.5-2x)
+#' @param z_range_override NULL (default), or c(z_min, z_max) passed through
+#'   to predict_charge_envelope() for the target's own envelope -- see that
+#'   function's docs. Never applied to the candidate, which only needs its
+#'   mass here, not its own envelope.
 #' @return list with masses, delta_mass, best charge state/FWHM, verdict,
 #'   isotope envelope stats, envelope_interleave_risk flag, and the full
 #'   per-charge-state FWHM table
 ms1_resolvability <- function(target, candidate, mode = c("denatured", "native"),
                                average = FALSE, r_ref = 120000, mz_ref = 200,
-                               safety_margin = DEFAULT_SAFETY_MARGIN) {
+                               safety_margin = DEFAULT_SAFETY_MARGIN,
+                               z_range_override = NULL) {
   mode <- match.arg(mode)
   if (!inherits(target, "proteoform") || !inherits(candidate, "proteoform")) {
     stop("ms1_resolvability() requires proteoform objects")
   }
 
   candidate_mass <- proteoform_mass(candidate, average = average)$mass
-  target_fwhm <- .best_case_fwhm(target, mode, average, r_ref, mz_ref)
+  target_fwhm <- .best_case_fwhm(target, mode, average, r_ref, mz_ref, z_range_override = z_range_override)
   target_mass <- target_fwhm$mass
   delta_mass <- abs(target_mass - candidate_mass)
 
@@ -118,17 +123,19 @@ ms1_resolvability <- function(target, candidate, mode = c("denatured", "native")
 #'   search window (spec: 1.5-2x)
 #' @param exclude_id id to exclude from results (defaults to the target's
 #'   own id, in case it is itself part of the reference proteome)
+#' @param z_range_override NULL (default), or c(z_min, z_max) applied to the
+#'   target's own envelope only -- see predict_charge_envelope()'s docs.
 #' @return list(window_da, best_fwhm_mass, best_charge_state, candidates)
 search_confounding_proteins <- function(target, mass_index, mode = c("denatured", "native"),
                                          average = FALSE, r_ref = 120000, mz_ref = 200,
                                          safety_margin = DEFAULT_SAFETY_MARGIN,
-                                         exclude_id = target$id) {
+                                         exclude_id = target$id, z_range_override = NULL) {
   mode <- match.arg(mode)
   if (!inherits(target, "proteoform")) {
     stop("search_confounding_proteins() requires a proteoform object")
   }
 
-  target_fwhm <- .best_case_fwhm(target, mode, average, r_ref, mz_ref)
+  target_fwhm <- .best_case_fwhm(target, mode, average, r_ref, mz_ref, z_range_override = z_range_override)
   window_da <- safety_margin * target_fwhm$best_fwhm
 
   candidates <- query_confounding_proteins(
@@ -162,11 +169,14 @@ search_confounding_proteins <- function(target, mass_index, mode = c("denatured"
 #' @param r_ref,mz_ref Orbitrap resolving-power settings
 #' @param safety_margin multiplier applied to the FWHM window before
 #'   flagging a pair as crowded
+#' @param z_range_override NULL (default), or c(z_min, z_max) applied
+#'   uniformly to every proteoform's own envelope -- see
+#'   predict_charge_envelope()'s docs.
 #' @return list(peaks = data.frame of every predicted peak, flags =
 #'   data.frame of flagged cross-proteoform peak pairs)
 envelope_crowding_check <- function(proteoforms, mode = c("denatured", "native"),
                                      average = FALSE, r_ref = 120000, mz_ref = 200,
-                                     safety_margin = 1.0) {
+                                     safety_margin = 1.0, z_range_override = NULL) {
   mode <- match.arg(mode)
   if (!is.list(proteoforms) || !all(vapply(proteoforms, inherits, logical(1), "proteoform"))) {
     stop("envelope_crowding_check() requires a list of proteoform objects")
@@ -174,7 +184,7 @@ envelope_crowding_check <- function(proteoforms, mode = c("denatured", "native")
 
   peaks <- do.call(rbind, lapply(proteoforms, function(p) {
     mass <- proteoform_mass(p, average = average)$mass
-    envelope <- predict_charge_envelope(p$sequence, mass, mode = mode)
+    envelope <- predict_charge_envelope(p$sequence, mass, mode = mode, z_range_override = z_range_override)
     envelope$id <- p$id
     envelope$mass <- mass
     envelope$fwhm_mz <- fwhm_mz(envelope$mz, r_ref = r_ref, mz_ref = mz_ref)

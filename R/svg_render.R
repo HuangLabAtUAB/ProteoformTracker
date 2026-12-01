@@ -187,12 +187,15 @@ confounder_ms2_overlap_counts <- function(target_pf, candidate_pfs, r_ref = 1200
 #' @param pf_list named list of proteoform objects
 #' @param masses named numeric vector, id -> total mass (Da), same names as pf_list
 #' @param mode "denatured" or "native"
+#' @param z_range_override NULL (default), or c(z_min, z_max) applied
+#'   uniformly to every proteoform rendered -- see
+#'   predict_charge_envelope()'s docs.
 #' @return character(1) SVG markup (viewBox 0 0 640 130)
-render_ms1_svg <- function(pf_list, masses, mode = "denatured") {
+render_ms1_svg <- function(pf_list, masses, mode = "denatured", z_range_override = NULL) {
   ids <- names(pf_list)
   if (length(ids) == 0) return("<svg viewBox='0 0 640 40'><text x='10' y='20'>No proteoforms checked.</text></svg>")
 
-  envs <- lapply(ids, function(id) predict_charge_envelope(pf_list[[id]]$sequence, masses[[id]], mode = mode))
+  envs <- lapply(ids, function(id) predict_charge_envelope(pf_list[[id]]$sequence, masses[[id]], mode = mode, z_range_override = z_range_override))
   names(envs) <- ids
   all_mz <- unlist(lapply(envs, function(e) e$mz))
   mz_min <- min(all_mz) * 0.95

@@ -187,6 +187,11 @@ fluidPage(
       column(3, numericInput("ms_mz_ref", "Reference m/z", value = 200, min = 50, step = 10)),
       column(3, numericInput("ms_safety_margin", "Safety margin (x FWHM)", value = 1.75, min = 1, max = 5, step = 0.05)),
       column(3, selectInput("ms_mode", "Ionization mode", choices = c("Denatured" = "denatured", "Native" = "native")))
+    ),
+    p(class = "pt-note", "Optional: override the predicted charge-state range directly (e.g. from your own prior run, a published spectrum, or instrument experience) instead of relying solely on the automatic model -- real validation against published spectra shows the automatic model, while corrected for a known >40 kDa bug, still tends to predict a broader range shifted toward lower charge/higher m/z than what's actually observed. Leave both blank to use the automatic prediction (default). Applies to your own checked/target proteoform(s) and the confounder search's mass/m-z windows; the precomputed confounding-protein reference index itself always uses the automatic model."),
+    fluidRow(
+      column(3, numericInput("ms_z_override_min", "Override min charge z (optional)", value = NA, min = 1, step = 1)),
+      column(3, numericInput("ms_z_override_max", "Override max charge z (optional)", value = NA, min = 1, step = 1))
     )
   ),
 
