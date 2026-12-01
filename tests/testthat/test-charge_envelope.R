@@ -92,3 +92,23 @@ test_that("z_range_override rejects a z_min below 1", {
     "z_range_override"
   )
 })
+
+test_that("ms1_isolation_efficiency picks the tallest charge state and normalizes by the full envelope's total", {
+  envelope <- data.frame(z = c(10, 11, 12), mz = c(1000, 900, 850), relative_intensity = c(0.5, 1.0, 0.25))
+  result <- ms1_isolation_efficiency(envelope)
+  expect_equal(result$best_z, 11)
+  expect_equal(result$fraction, 1.0 / (0.5 + 1.0 + 0.25))
+})
+
+test_that("ms1_isolation_efficiency is 1.0 for a single-charge-state envelope", {
+  envelope <- data.frame(z = 15, mz = 1200, relative_intensity = 1.0)
+  result <- ms1_isolation_efficiency(envelope)
+  expect_equal(result$best_z, 15)
+  expect_equal(result$fraction, 1.0)
+})
+
+test_that("ms1_isolation_efficiency is lower for a broader envelope than a narrower one of the same shape", {
+  narrow <- predict_charge_envelope("MAGCKRKAGCKRK", mass = 20000, mode = "denatured")
+  broad <- predict_charge_envelope("MAGCKRKAGCKRK", mass = 20000, mode = "denatured", z_range_override = c(5, 100))
+  expect_lt(ms1_isolation_efficiency(broad)$fraction, ms1_isolation_efficiency(narrow)$fraction)
+})

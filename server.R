@@ -741,6 +741,20 @@ function(input, output, session) {
     # cheap, already below) -- the expensive isotope pattern itself is
     # computed on demand, only for the 1-3 fragments actually clicked, via
     # input$frag_ms1_request below.
+    # Baseline mass for each checked proteoform's relative_sn
+    # (sn_relative_penalty(), R/charge_envelope.R): the same proteoform
+    # already designated as the confounder-search target below, read here
+    # (not just there) since this loop runs first. Falls back to NA (no
+    # relative_sn shown) if no valid target is selected yet -- matches the
+    # same validity check the confounder-search block itself uses.
+    target_id_for_sn <- isolate(input$pf_target_select)
+    baseline_mass_for_sn <- if (!is.null(target_id_for_sn) && nzchar(target_id_for_sn) &&
+                                 target_id_for_sn %in% names(masses)) {
+      masses[[target_id_for_sn]]
+    } else {
+      NA_real_
+    }
+
     n_pf <- max(1, length(payload1$proteoforms))
     for (i in seq_along(payload1$proteoforms)) {
       id <- payload1$proteoforms[[i]]$id
@@ -748,6 +762,12 @@ function(input, output, session) {
       incProgress(0.3 / n_pf, detail = paste("MS1 isotope pattern:", id))
       ms1_peaks <- predict_ms1_peaks(pf, mode = mode, r_ref = r_ref, mz_ref = mz_ref, z_range_override = z_range_override)
       payload1$proteoforms[[i]]$env <- ms1_peaks_json(ms1_peaks)
+      payload1$proteoforms[[i]]$isolation_efficiency <- round(ms1_peaks$isolation_efficiency, 4)
+      payload1$proteoforms[[i]]$relative_sn <- if (!is.na(baseline_mass_for_sn)) {
+        round(sn_relative_penalty(masses[[id]], baseline_mass_for_sn, mode), 4)
+      } else {
+        NA_real_
+      }
     }
     # Carried through so the client can compute the instrument's own
     # resolving-power FWHM at any m/z (fwhm_mz(), R/resolving_power.R,
@@ -899,10 +919,11 @@ function(input, output, session) {
     )
     payload2 <- build_section2_payload(ctx$target_pf, ctx$target_mass, combined_tiers, ctx$target_id, ctx$target_exon_table,
                                         confounder_result_selected, confounder_envs, scoring_mode = ctx$scoring_mode, ms1_stats = ms1_stats_2,
-                                        gene_symbol = ctx$gene_symbol %||% NA_character_)
+                                        gene_symbol = ctx$gene_symbol %||% NA_character_, mode = ctx$mode)
     incProgress(0.1, detail = "MS1 isotope pattern: target")
     target_ms1_peaks <- predict_ms1_peaks(ctx$target_pf, mode = ctx$mode, r_ref = ctx$r_ref, mz_ref = ctx$mz_ref, z_range_override = ctx$z_range_override)
     payload2$target$env <- ms1_peaks_json(target_ms1_peaks)
+    payload2$target$isolation_efficiency <- round(target_ms1_peaks$isolation_efficiency, 4)
     payload2$r_ref <- ctx$r_ref
     payload2$mz_ref <- ctx$mz_ref
 

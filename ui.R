@@ -271,6 +271,9 @@ fluidPage(
           ),
           tags$div(id = "s1-stats-strip", class = "pt-stats-strip")
         ),
+        div(class = "pt-viz-section-heading", "Practical signal: isolation efficiency & relative S/N"),
+        p(class = "pt-note", "Isolation efficiency: of this proteoform's own total predicted signal, the share captured by the single charge state an instrument would actually isolate for MS2 -- the rest is left behind in every other charge state. Relative S/N: expected peak strength relative to the confounder-search target (below), from charge/isotope dilution alone as mass changes -- not an absolute intensity prediction."),
+        tags$svg(id = "s1-sn-chart", class = "pt-viz", viewBox = "0 0 640 1"),
         div(class = "pt-viz-section-heading", "MS2 fragment ladder"),
         div(class = "pt-mode-group", style = "margin-bottom:14px;",
           radioButtons("scoring_mode", "Fragmentation scoring mode", inline = TRUE,
@@ -315,7 +318,10 @@ fluidPage(
               div(id = "s2-ms1-zoom")
             ),
             tags$div(id = "s2-stats-strip", class = "pt-stats-strip")
-          )
+          ),
+          div(class = "pt-viz-section-heading", "Practical signal: isolation efficiency & relative S/N"),
+          p(class = "pt-note", "Isolation efficiency: of each proteoform's own total predicted signal, the share captured by the single charge state an instrument would actually isolate for MS2. Relative S/N: expected peak strength relative to the target (always 1x, dashed line) from charge/isotope dilution alone -- not an absolute intensity prediction."),
+          tags$svg(id = "s2-sn-chart", class = "pt-viz", viewBox = "0 0 640 1")
         ),
         div(id = "s2-legend"),
         tags$div(id = "s2-ms2-toggle", class = "pt-collapsible-header", `data-collapse-target` = "s2-ms2-collapse-body",

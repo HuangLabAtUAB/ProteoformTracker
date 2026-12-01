@@ -156,3 +156,30 @@ sn_relative_penalty <- function(mass, baseline_mass, mode = c("denatured", "nati
   decay_exponent <- if (mode == "denatured") 1.0 else 0.5
   (baseline_mass / mass)^decay_exponent
 }
+
+#' Of a proteoform's own predicted total ion population across every
+#' modeled charge state, what fraction sits in the single charge state an
+#' instrument would actually isolate for MS2 (the tallest/most populated
+#' one) -- i.e. how much signal a real precursor-isolation window captures
+#' versus how much is left behind in every other charge state.
+#'
+#' Directly answers the physical limitation Bioinformatics peer review
+#' (Reviewer 1, comment 1) raised: "when isolating a single charge state
+#' for fragmentation, you are throwing away the bulk of your signal." A
+#' broad envelope (large denatured protein, many comparably-populated
+#' charge states) gives a low fraction; a narrow one (small protein,
+#' concentrated envelope) gives a high fraction. This is a property of the
+#' envelope's own SHAPE (already modeled) -- a different, complementary
+#' axis from sn_relative_penalty() above, which instead compares absolute
+#' signal magnitude ACROSS proteins of different mass.
+#'
+#' @param envelope output of predict_charge_envelope(): data.frame(z, mz,
+#'   relative_intensity)
+#' @return list(best_z, fraction) -- fraction in (0, 1]
+ms1_isolation_efficiency <- function(envelope) {
+  best_idx <- which.max(envelope$relative_intensity)
+  list(
+    best_z = envelope$z[best_idx],
+    fraction = envelope$relative_intensity[best_idx] / sum(envelope$relative_intensity)
+  )
+}

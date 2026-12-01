@@ -268,6 +268,64 @@ window.PT = (function () {
     stripEl.innerHTML = h;
   }
 
+  // Cross-proteoform "practical signal" comparison (Bioinformatics peer
+  // review, Reviewer 1 comment 1: large proteoforms' signal spreads thin
+  // across many charge states, and isolating just one of them for MS2
+  // throws away the rest). Two bars per entry, each on its own scale:
+  //   - Isolation efficiency: this proteoform's OWN best charge state's
+  //     share of its OWN total predicted signal (0-100%, fixed scale --
+  //     see ms1_isolation_efficiency(), R/charge_envelope.R).
+  //   - Relative S/N: this proteoform's expected peak strength relative to
+  //     the target/baseline proteoform's, from sn_relative_penalty()
+  //     (R/charge_envelope.R) -- the target itself is always exactly 1x
+  //     (that's what "baseline" means), marked with a reference line so
+  //     every other bar's position relative to it is immediately visible.
+  // entries: [{label, color, mass, isolationEfficiency, relativeSn}, ...]
+  function renderSnChart(svgEl, entries) {
+    if (!svgEl) return;
+    const rows = entries.filter(e => e.isolationEfficiency != null || e.relativeSn != null);
+    if (!rows.length) { svgEl.innerHTML = ""; svgEl.setAttribute("viewBox", "0 0 640 1"); return; }
+
+    const ROW_H = 24, TOP = 34, LEFT_LABEL_W = 150, GAP = 24, BAR_W = 190;
+    const IE_X0 = LEFT_LABEL_W, SN_X0 = LEFT_LABEL_W + BAR_W + GAP;
+    const height = TOP + rows.length * ROW_H + 10;
+    const snMax = Math.max(1, ...rows.map(e => e.relativeSn || 0)) * 1.08;
+
+    let s = "";
+    s += `<text x="${IE_X0}" y="16" font-size="11.5" font-weight="600" fill="#333">Isolation efficiency</text>`;
+    s += `<text x="${SN_X0}" y="16" font-size="11.5" font-weight="600" fill="#333">Relative S/N (vs. baseline)</text>`;
+
+    rows.forEach((e, i) => {
+      const y = TOP + i * ROW_H;
+      const barY = y + 3, barH = ROW_H - 9;
+      s += `<text x="4" y="${y + barH / 2 + 4}" font-size="11" fill="#333">${escapeHtmlLocal(e.label)}</text>`;
+
+      if (e.isolationEfficiency != null) {
+        const w = Math.max(1, e.isolationEfficiency * BAR_W);
+        s += `<rect x="${IE_X0}" y="${barY}" width="${BAR_W}" height="${barH}" fill="#f0f0f0" rx="2"></rect>`;
+        s += `<rect x="${IE_X0}" y="${barY}" width="${w}" height="${barH}" fill="${e.color}" rx="2"></rect>`;
+        s += `<text x="${IE_X0 + BAR_W + 6}" y="${y + barH / 2 + 4}" font-size="11" fill="#444">${(e.isolationEfficiency * 100).toFixed(1)}%</text>`;
+      }
+      if (e.relativeSn != null) {
+        const w = Math.max(1, (e.relativeSn / snMax) * BAR_W);
+        s += `<rect x="${SN_X0}" y="${barY}" width="${BAR_W}" height="${barH}" fill="#f0f0f0" rx="2"></rect>`;
+        s += `<rect x="${SN_X0}" y="${barY}" width="${w}" height="${barH}" fill="${e.color}" rx="2"></rect>`;
+        s += `<text x="${SN_X0 + BAR_W + 6}" y="${y + barH / 2 + 4}" font-size="11" fill="#444">${e.relativeSn.toFixed(2)}x</text>`;
+      }
+    });
+
+    // Reference line at 1x (the baseline's own position) on the S/N scale.
+    const refX = SN_X0 + (1 / snMax) * BAR_W;
+    s += `<line x1="${refX}" y1="${TOP - 4}" x2="${refX}" y2="${TOP + rows.length * ROW_H}" stroke="#999" stroke-width="1" stroke-dasharray="3,2"></line>`;
+
+    svgEl.innerHTML = s;
+    svgEl.setAttribute("viewBox", `0 0 640 ${height}`);
+  }
+
+  function escapeHtmlLocal(str) {
+    return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
   // Isotope peaks (or, for an unresolved charge state, the sample points of
   // its smooth envelope curve) are only ever a small fraction of a single
   // m/z unit apart at realistic charge states, while the chart's default
@@ -928,6 +986,10 @@ window.PT = (function () {
     filterEl.innerHTML = filterButtonsHtml("s1", state.filter, state.scoringMode);
     if (zoomEl) zoomEl.innerHTML = zoomControlsHtml("s1");
     renderStatsStrip(document.getElementById("s1-stats-strip"), payload.ms1_stats, "MS1 charge-envelope peaks");
+    renderSnChart(document.getElementById("s1-sn-chart"), proteoforms.map(p => ({
+      label: p.label, color: p.color, mass: p.mass,
+      isolationEfficiency: p.isolation_efficiency, relativeSn: p.relative_sn
+    })));
 
     function redraw() {
       const counts = renderLadderRows(ladderEl, proteoforms, state.axisLength, state);
@@ -967,9 +1029,16 @@ window.PT = (function () {
 
     const t = payload.target;
     const targetColor = "#1f8a70";
-    const entries = [{ label: "TARGET: " + t.id, color: targetColor, mass: t.mass, env: t.env || [], emphasize: true }];
-    payload.confounders.forEach((c, i) => entries.push({ label: c.id, color: CONFOUNDER_PALETTE[i % CONFOUNDER_PALETTE.length], mass: c.mass, env: c.env || [] }));
+    const entries = [{
+      label: "TARGET: " + t.id, color: targetColor, mass: t.mass, env: t.env || [], emphasize: true,
+      isolationEfficiency: t.isolation_efficiency, relativeSn: t.relative_sn
+    }];
+    payload.confounders.forEach((c, i) => entries.push({
+      label: c.id, color: CONFOUNDER_PALETTE[i % CONFOUNDER_PALETTE.length], mass: c.mass, env: c.env || [],
+      isolationEfficiency: c.isolation_efficiency, relativeSn: c.relative_sn
+    }));
     wireMs1ChartOnce("s2-ms1", ms1El, ms1ZoomEl, entries, payload.r_ref, payload.mz_ref);
+    renderSnChart(document.getElementById("s2-sn-chart"), entries);
 
     // Target + every confounder, each on its OWN residue axis (0..len) --
     // unlike section 1's checked proteoforms (usually one gene, so they can

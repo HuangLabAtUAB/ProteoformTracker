@@ -114,10 +114,14 @@ ms1_isotope_peaks_for_charge <- function(pattern, z, r_ref = 120000, mz_ref = 20
 #' @param z_range_override NULL (default), or c(z_min, z_max) passed
 #'   through to predict_charge_envelope() -- see that function's docs.
 #' @return list(mass, charge_states = list(list(z=, resolved=, points=
-#'   data.frame(mz, rel)), ...)) -- every point's `rel` is already scaled by
-#'   its own charge state's relative abundance, so every point across every
-#'   charge state sits on one shared 0-1 intensity axis, directly plottable
-#'   without the caller needing to know which charge state it came from
+#'   data.frame(mz, rel)), ...), isolation_efficiency, isolation_best_z) --
+#'   every point's `rel` is already scaled by its own charge state's
+#'   relative abundance, so every point across every charge state sits on
+#'   one shared 0-1 intensity axis, directly plottable without the caller
+#'   needing to know which charge state it came from. isolation_efficiency/
+#'   isolation_best_z come from ms1_isolation_efficiency() (R/charge_
+#'   envelope.R) on this same envelope, computed once here so every caller
+#'   gets it without a second predict_charge_envelope() call.
 predict_ms1_peaks <- function(p, mode = c("denatured", "native"), average = FALSE,
                                r_ref = 120000, mz_ref = 200, z_range_override = NULL) {
   mode <- match.arg(mode)
@@ -129,7 +133,11 @@ predict_ms1_peaks <- function(p, mode = c("denatured", "native"), average = FALS
     cs$points$rel <- cs$points$rel * rel
     cs
   }, envelope$z, envelope$relative_intensity)
-  list(mass = mass, charge_states = unname(charge_states))
+  iso_eff <- ms1_isolation_efficiency(envelope)
+  list(
+    mass = mass, charge_states = unname(charge_states),
+    isolation_efficiency = iso_eff$fraction, isolation_best_z = iso_eff$best_z
+  )
 }
 
 #' Build a lightweight, synthetic proteoform representing one b/y fragment

@@ -86,6 +86,20 @@ test_that("predict_ms1_peaks returns one charge-state entry per populated charge
   expect_equal(max(all_rel), max(envelope$relative_intensity), tolerance = 1e-6)
 })
 
+test_that("predict_ms1_peaks surfaces isolation_efficiency/isolation_best_z matching a direct ms1_isolation_efficiency() call on the same envelope", {
+  skip_if_not(mass_engine_available, "pyteomics/reticulate not available")
+
+  seq <- paste(rep("AGCKRKWERTYAGCKRKWERTY", 5), collapse = "")
+  p <- proteoform(id = "test", sequence = seq, provenance = "manual")
+  envelope <- predict_charge_envelope(p$sequence, proteoform_mass(p)$mass, mode = "denatured")
+  expected <- ms1_isolation_efficiency(envelope)
+
+  result <- predict_ms1_peaks(p, mode = "denatured")
+
+  expect_equal(result$isolation_best_z, expected$best_z)
+  expect_equal(result$isolation_efficiency, expected$fraction)
+})
+
 test_that("fragment_pseudo_proteoform's mass exactly matches generate_fragment_ladder()'s own b/y masses", {
   skip_if_not(mass_engine_available, "pyteomics/reticulate not available")
 

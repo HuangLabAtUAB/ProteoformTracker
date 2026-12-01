@@ -193,10 +193,17 @@ build_section1_payload <- function(pf_list, iso_key_of, masses, tiers, exon_tabl
 #'   confounder gets its own, from confounder_search$candidates$gene_symbol
 #'   when present); carried through only for the peak-data TSV export
 #'   (flatten_section2_peaks())
+#' @param mode "denatured" or "native" -- only used for each confounder's
+#'   relative_sn (sn_relative_penalty(), R/charge_envelope.R), baselined
+#'   against the target's own mass. The target's own relative_sn is always
+#'   exactly 1 (it IS the baseline); its isolation_efficiency is attached
+#'   post-hoc in server.R, same as its `env` (both need target_ms1_peaks,
+#'   not yet computed at the time this function runs).
 #' @return list ready for jsonlite::toJSON(auto_unbox = TRUE)
 build_section2_payload <- function(target_pf, target_mass, tiers, target_id, target_exon_table,
                                     confounder_search, confounder_envs, scoring_mode = "glm", ms1_stats = NULL,
-                                    gene_symbol = NA_character_) {
+                                    gene_symbol = NA_character_, mode = c("denatured", "native")) {
+  mode <- match.arg(mode)
   target_tiers <- tiers[[target_id]]
   exon_blocks <- if (!is.null(target_exon_table) && nrow(target_exon_table) > 0) {
     te <- target_exon_table[order(target_exon_table$residue_start), ]
@@ -218,6 +225,8 @@ build_section2_payload <- function(target_pf, target_mass, tiers, target_id, tar
         found_via = cands$found_via[r] %||% "mass",
         n_colliding_peaks = cands$n_colliding_peaks[r] %||% 0L,
         env = if (!is.null(env)) ms1_peaks_json(env) else list(),
+        isolation_efficiency = if (!is.null(env)) round(env$isolation_efficiency, 4) else NA_real_,
+        relative_sn = round(sn_relative_penalty(cands$mass[r], target_mass, mode), 4),
         b_mass = if (!is.null(tt)) round(tt$ladder$b_mass, 2) else list(),
         y_mass = if (!is.null(tt)) round(tt$ladder$y_mass, 2) else list(),
         propensity = if (!is.null(tt)) round(tt$propensity, 2) else list(),
@@ -239,7 +248,8 @@ build_section2_payload <- function(target_pf, target_mass, tiers, target_id, tar
       exon_blocks = exon_blocks,
       tier_b = target_tiers$tier_b,
       tier_y = target_tiers$tier_y,
-      ms2_stats = tally_ms2_tiers(target_tiers$tier_b, target_tiers$tier_y)
+      ms2_stats = tally_ms2_tiers(target_tiers$tier_b, target_tiers$tier_y),
+      relative_sn = 1
     ),
     confounders = confounders,
     window_da = if (!is.null(confounder_search)) round(confounder_search$window_da, 3) else NA,
